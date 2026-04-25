@@ -18,6 +18,13 @@ import pytest
 # get_subprocess_home()
 # ---------------------------------------------------------------------------
 
+@pytest.fixture(autouse=True)
+def _clear_subprocess_home_env(monkeypatch):
+    """Ensure ambient developer env cannot influence test expectations."""
+    monkeypatch.delenv("HERMES_PROFILE_HOME_ISOLATION", raising=False)
+    monkeypatch.delenv("HERMES_SUBPROCESS_HOME", raising=False)
+
+
 class TestGetSubprocessHome:
     """Unit tests for hermes_constants.get_subprocess_home()."""
 
@@ -52,6 +59,46 @@ class TestGetSubprocessHome:
         monkeypatch.setenv("HERMES_HOME", str(profile_dir))
         from hermes_constants import get_subprocess_home
         assert get_subprocess_home() == str(profile_home)
+
+    @pytest.mark.parametrize("value", ["0", "false", "no", "off", "FALSE"])
+    def test_can_disable_profile_home_isolation(self, tmp_path, monkeypatch, value):
+        hermes_home = tmp_path / ".hermes"
+        hermes_home.mkdir()
+        (hermes_home / "home").mkdir()
+        monkeypatch.setenv("HERMES_HOME", str(hermes_home))
+        monkeypatch.setenv("HERMES_PROFILE_HOME_ISOLATION", value)
+
+        from hermes_constants import get_subprocess_home
+
+        assert get_subprocess_home() is None
+
+    def test_explicit_subprocess_home_overrides_profile_home(self, tmp_path, monkeypatch):
+        hermes_home = tmp_path / ".hermes"
+        hermes_home.mkdir()
+        (hermes_home / "home").mkdir()
+        explicit_home = tmp_path / "real-home"
+        monkeypatch.setenv("HERMES_HOME", str(hermes_home))
+        monkeypatch.setenv("HERMES_SUBPROCESS_HOME", str(explicit_home))
+
+        from hermes_constants import get_subprocess_home
+
+        assert get_subprocess_home() == str(explicit_home)
+
+    def test_explicit_subprocess_home_wins_over_disabled_isolation(
+        self, tmp_path, monkeypatch
+    ):
+        """Explicit HERMES_SUBPROCESS_HOME must beat HERMES_PROFILE_HOME_ISOLATION=0."""
+        hermes_home = tmp_path / ".hermes"
+        hermes_home.mkdir()
+        (hermes_home / "home").mkdir()
+        explicit_home = tmp_path / "real-home"
+        monkeypatch.setenv("HERMES_HOME", str(hermes_home))
+        monkeypatch.setenv("HERMES_PROFILE_HOME_ISOLATION", "0")
+        monkeypatch.setenv("HERMES_SUBPROCESS_HOME", str(explicit_home))
+
+        from hermes_constants import get_subprocess_home
+
+        assert get_subprocess_home() == str(explicit_home)
 
     def test_two_profiles_get_different_homes(self, tmp_path, monkeypatch):
         base = tmp_path / ".hermes" / "profiles"
