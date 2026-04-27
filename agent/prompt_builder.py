@@ -519,6 +519,10 @@ PLATFORM_HINTS = {
         "code fences). Treat this like a conversation, not a document. Keep responses "
         "brief and natural."
     ),
+    "nostr": (
+        "You are communicating via a mobile messaging service. Keep responses concise "
+        "with little to no markdown formatting. Emojis are allowed. Be brief and direct."
+    ),
 }
 
 # ---------------------------------------------------------------------------
