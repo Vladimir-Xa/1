@@ -80,6 +80,25 @@ def _safe_which(cmd: str) -> str | None:
         return None
 
 
+def _paths_contain_resolved(path_env: str, want_dir: Path) -> bool:
+    """True if PATH has an entry that resolves to ``want_dir``."""
+    try:
+        want_resolved = want_dir.expanduser().resolve()
+    except OSError:
+        want_resolved = want_dir.expanduser()
+    for piece in path_env.split(os.pathsep):
+        trimmed = piece.strip()
+        if not trimmed:
+            continue
+        cand = Path(trimmed).expanduser()
+        try:
+            if cand.is_dir() and cand.resolve() == want_resolved:
+                return True
+        except OSError:
+            continue
+    return False
+
+
 def _termux_browser_setup_steps(node_installed: bool) -> list[str]:
     steps: list[str] = []
     step = 1
@@ -883,16 +902,28 @@ def run_doctor(args):
                     check_ok(f"Created symlink: {_cmd_link_display}/hermes → {_venv_bin}")
                     fixed_count += 1
 
-                    # Check if the link dir is on PATH
-                    _path_dirs = os.environ.get("PATH", "").split(os.pathsep)
-                    if str(_cmd_link_dir) not in _path_dirs:
-                        check_warn(
-                            f"{_cmd_link_display} is not on your PATH",
-                            "(add it to your shell config: export PATH=\"$HOME/.local/bin:$PATH\")"
-                        )
-                        manual_issues.append(f"Add {_cmd_link_display} to your PATH")
                 else:
                     issues.append(f"Missing {_cmd_link_display}/hermes symlink — run 'hermes doctor --fix'")
+
+        # Installing the shim into ~/.local/bin is useless when that directory isn't on PATH.
+        if _paths_contain_resolved(os.environ.get("PATH", ""), _cmd_link_dir):
+            check_ok(f"{_cmd_link_display} on PATH")
+        else:
+            check_warn(
+                f"{_cmd_link_display} is not on your PATH",
+                '(add e.g. export PATH="$HOME/.local/bin:$PATH" to ~/.bashrc or ~/.zshrc)',
+            )
+            manual_issues.append(f"Add {_cmd_link_display} to your PATH")
+
+        # Cursor Agent CLI (`agent`): optional delegation tool (non-Hermes binary).
+        _agent_exe = _safe_which("agent")
+        if _agent_exe:
+            check_ok("Cursor Agent CLI (`agent`)", os.path.abspath(_agent_exe))
+        else:
+            check_info(
+                "Cursor Agent CLI (`agent`) not on PATH — optional; "
+                + "https://cursor.com/docs/cli/installation"
+            )
 
     # =========================================================================
     # Check: External tools
