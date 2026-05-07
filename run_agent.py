@@ -58,6 +58,7 @@ from datetime import datetime
 from pathlib import Path
 
 from hermes_constants import get_hermes_home
+from session_workspace import current_session_workspace_metadata
 
 
 _OPENAI_CLS_CACHE: Optional[type] = None
@@ -2266,6 +2267,7 @@ class AIAgent:
                 system_prompt=self._cached_system_prompt,
                 user_id=None,
                 parent_session_id=self._parent_session_id,
+                **current_session_workspace_metadata(),
             )
             self._session_db_created = True
         except Exception as e:
@@ -9494,6 +9496,7 @@ class AIAgent:
                     model=self.model,
                     model_config=self._session_init_model_config,
                     parent_session_id=old_session_id,
+                    **current_session_workspace_metadata(),
                 )
                 self._session_db_created = True
                 # Auto-number the title for the continuation session
@@ -10480,6 +10483,15 @@ class AIAgent:
                 logger.warning("Tool %s returned error (%.2fs): %s", function_name, tool_duration, result_preview)
             else:
                 logger.info("tool %s completed (%.2fs, %d chars)", function_name, tool_duration, len(function_result))
+
+            if not _execution_blocked and function_name == "terminal" and self._session_db:
+                try:
+                    env = get_active_env(effective_task_id)
+                    cwd = getattr(env, "cwd", None)
+                    if cwd:
+                        self._session_db.update_session_cwd(self.session_id, cwd)
+                except Exception:
+                    pass
 
             if not _execution_blocked and self.tool_progress_callback:
                 try:
