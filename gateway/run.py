@@ -607,7 +607,10 @@ def _build_status_thread_metadata(
     if progress_thread_id:
         metadata["thread_id"] = progress_thread_id
 
-    if source.platform == Platform.DISCORD:
+    if source.platform == Platform.DISCORD and not source.is_bot:
+        # Skip the requester ping when the source is itself a bot/webhook —
+        # avoids one bot pinging another on its own message and keeps the
+        # ``<@user_id>`` mention scoped to real human requesters.
         if source.user_id:
             metadata["requester_user_id"] = str(source.user_id)
         if source.user_name:

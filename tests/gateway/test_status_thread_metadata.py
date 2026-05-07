@@ -16,6 +16,7 @@ def _src(**kwargs) -> SessionSource:
         user_id="42",
         user_name="ada",
         thread_id=None,
+        is_bot=False,
     )
     defaults.update(kwargs)
     return SessionSource(**defaults)
@@ -53,6 +54,14 @@ def test_discord_requester_fields_present_even_without_thread():
 
 def test_discord_skips_missing_user_fields():
     src = _src(platform=Platform.DISCORD, user_id=None, user_name=None)
+    md = _build_status_thread_metadata(src, "555")
+    assert md == {"thread_id": "555"}
+
+
+def test_discord_skips_requester_when_source_is_bot():
+    # A bot / webhook source should never produce a requester ping —
+    # avoid pinging another bot on its own message.
+    src = _src(platform=Platform.DISCORD, user_id="42", user_name="webhook", is_bot=True)
     md = _build_status_thread_metadata(src, "555")
     assert md == {"thread_id": "555"}
 

@@ -3533,9 +3533,10 @@ class DiscordAdapter(BasePlatformAdapter):
 
         Default ``False`` (opt-in) to preserve existing behavior. When enabled,
         the adapter prepends ``<@user_id> command approval needed`` and pins
-        the per-message ``allowed_mentions`` to that single user, so a
-        client-level ``allow_mention_users=False`` policy does not silently
-        suppress the ping. ``@everyone`` and role pings remain denied.
+        the per-message ``AllowedMentions(users=[requester])`` so a server-wide
+        ``discord.allow_mentions.users=false`` (env: ``DISCORD_ALLOW_MENTION_USERS=false``)
+        policy does not silently suppress the ping. ``@everyone`` and role
+        pings remain denied.
         """
         configured = self.config.extra.get("mention_exec_approval")
         if configured is not None:
@@ -3763,8 +3764,8 @@ class DiscordAdapter(BasePlatformAdapter):
             send_kwargs: Dict[str, Any] = {"embed": embed, "view": view}
             if mention_text:
                 send_kwargs["content"] = mention_text
-                # Pin allowed_mentions to the single validated user so a
-                # client-level allow_mention_users=False policy doesn't
+                # Pin AllowedMentions to the single validated user so a
+                # server-wide DISCORD_ALLOW_MENTION_USERS=false policy doesn't
                 # silently suppress this intentional approval ping.
                 # @everyone and role pings remain denied.
                 allowed_user = discord.Object(id=int(mention_user_id))

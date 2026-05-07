@@ -332,7 +332,7 @@ When enabled, the bot only responds in server channels when directly `@mentioned
 
 When enabled, dangerous-command approval prompts (the orange ⚠️ button card) prepend `<@user_id> command approval needed`, where `user_id` is the original requester. This gives that user a Discord notification so they don't miss an approval prompt while the agent is blocked.
 
-The mention is **scoped to that single user**: the adapter sets `allowed_mentions=[user]` on the approval message, so even if `discord.allow_mentions.users` is `false` globally, this intentional, bot-generated prompt still pings the requester. `@everyone` and role pings remain denied.
+The mention is **scoped to that single user**: the adapter attaches `AllowedMentions(users=[requester], everyone=False, roles=False, replied_user=False)` to the approval message, so even if `discord.allow_mentions.users` is `false` globally, this intentional, bot-generated prompt still pings the requester. `@everyone` and role pings remain denied.
 
 The user ID is validated to be digit-only before mentioning — if a non-digit `requester_user_id` arrives in metadata (it should not under normal operation), the adapter logs a warning and sends the embed with no mention prefix.
 
