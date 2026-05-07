@@ -240,6 +240,69 @@ class TestDoctorCommandInstallation:
         assert "Command Installation" in out
         assert "$PREFIX/bin" in out
 
+    @pytest.mark.skipif(sys.platform == "win32", reason="Symlink check is Unix-only")
+    def test_reports_ok_when_command_dir_on_path(self, monkeypatch, tmp_path):
+        home, project, hermes_bin = _setup_doctor_env(monkeypatch, tmp_path)
+        cmd_link_dir = tmp_path / ".local" / "bin"
+        cmd_link_dir.mkdir(parents=True)
+        cmd_link = cmd_link_dir / "hermes"
+        cmd_link.symlink_to(hermes_bin)
+        monkeypatch.setattr(Path, "home", lambda: tmp_path)
+        monkeypatch.setenv(
+            "PATH",
+            os.pathsep.join([str(cmd_link_dir), "/usr/bin", "/bin"]),
+        )
+        out = _run_doctor(fix=False)
+        assert "on PATH" in out
+
+    @pytest.mark.skipif(sys.platform == "win32", reason="Symlink check is Unix-only")
+    def test_warns_when_command_dir_missing_from_path(self, monkeypatch, tmp_path):
+        home, project, hermes_bin = _setup_doctor_env(monkeypatch, tmp_path)
+        cmd_link_dir = tmp_path / ".local" / "bin"
+        cmd_link_dir.mkdir(parents=True)
+        cmd_link = cmd_link_dir / "hermes"
+        cmd_link.symlink_to(hermes_bin)
+        monkeypatch.setattr(Path, "home", lambda: tmp_path)
+        monkeypatch.setenv("PATH", "/usr/bin" + os.pathsep + "/bin")
+        out = _run_doctor(fix=False)
+        assert "not on your PATH" in out
+
+    @pytest.mark.skipif(sys.platform == "win32", reason="Symlink check is Unix-only")
+    def test_reports_cursor_agent_info_when_missing(self, monkeypatch, tmp_path):
+        """Without `agent` on PATH, doctor emits an informational line."""
+        home, project, hermes_bin = _setup_doctor_env(monkeypatch, tmp_path)
+        cmd_link_dir = tmp_path / ".local" / "bin"
+        cmd_link_dir.mkdir(parents=True)
+        cmd_link = cmd_link_dir / "hermes"
+        cmd_link.symlink_to(hermes_bin)
+        monkeypatch.setattr(Path, "home", lambda: tmp_path)
+        monkeypatch.setenv(
+            "PATH",
+            os.pathsep.join([str(cmd_link_dir), "/usr/bin", "/bin"]),
+        )
+        out = _run_doctor(fix=False)
+        assert "Cursor Agent CLI" in out
+        assert "cursor.com/docs/cli/installation" in out
+
+    @pytest.mark.skipif(sys.platform == "win32", reason="Symlink check is Unix-only")
+    def test_reports_cursor_agent_ok_when_executable_on_path(self, monkeypatch, tmp_path):
+        home, project, hermes_bin = _setup_doctor_env(monkeypatch, tmp_path)
+        cmd_link_dir = tmp_path / ".local" / "bin"
+        cmd_link_dir.mkdir(parents=True)
+        cmd_link = cmd_link_dir / "hermes"
+        cmd_link.symlink_to(hermes_bin)
+        stub_agent = cmd_link_dir / "agent"
+        stub_agent.write_text("#!/usr/bin/env sh\nexit 0\n", encoding="utf-8")
+        stub_agent.chmod(0o755)
+        monkeypatch.setattr(Path, "home", lambda: tmp_path)
+        monkeypatch.setenv(
+            "PATH",
+            os.pathsep.join([str(cmd_link_dir), "/usr/bin", "/bin"]),
+        )
+        out = _run_doctor(fix=False)
+        assert "Cursor Agent CLI (`agent`)" in out
+        assert str(stub_agent.resolve()) in out
+
     def test_windows_skips_check(self, monkeypatch, tmp_path):
         """On Windows, the Command Installation section is skipped."""
         home = tmp_path / ".hermes"
