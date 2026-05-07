@@ -1,12 +1,13 @@
-"""Tests for the 1M-context beta header on AWS Bedrock Claude models.
+"""Tests for the 1M-context beta header on Anthropic-compatible Claude paths.
 
-Claude Opus 4.6/4.7 and Sonnet 4.6 support a 1M context window, but on AWS
-Bedrock (and Azure AI Foundry) that window is still gated behind the
-``context-1m-2025-08-07`` beta header as of 2026-04. Without it, Bedrock
-caps these models at 200K even though ``model_metadata.py`` advertises 1M.
+Claude Opus 4.6/4.7 and Sonnet 4.6 support a 1M context window. Native
+Anthropic accounts that lack the long-context beta can reject the
+``context-1m-2025-08-07`` header even for short auxiliary calls, so the
+native path must not send it by default. AWS Bedrock and Azure AI Foundry
+still gate the 1M context window behind that beta header as of 2026-04.
 
-These tests guard the invariant that the header is always emitted on the
-Bedrock client path, and that it survives the MiniMax bearer-auth strip.
+These tests guard that endpoint-specific split and the MiniMax bearer-auth
+strip.
 """
 
 from unittest.mock import MagicMock, patch
@@ -15,23 +16,33 @@ from unittest.mock import MagicMock, patch
 class TestBedrockContext1MBeta:
     """``context-1m-2025-08-07`` must reach Bedrock Claude requests."""
 
-    def test_common_betas_includes_1m(self):
+    def test_common_betas_exclude_1m_by_default(self):
         from agent.anthropic_adapter import _COMMON_BETAS, _CONTEXT_1M_BETA
 
         assert _CONTEXT_1M_BETA == "context-1m-2025-08-07"
-        assert _CONTEXT_1M_BETA in _COMMON_BETAS
+        assert _CONTEXT_1M_BETA not in _COMMON_BETAS
 
-    def test_common_betas_for_native_anthropic_includes_1m(self):
-        """Native Anthropic endpoints (and Bedrock with empty base_url) get 1M."""
+    def test_common_betas_for_native_anthropic_omit_1m(self):
+        """Native Anthropic omits 1M unless an endpoint-specific path opts in."""
         from agent.anthropic_adapter import (
             _common_betas_for_base_url,
             _CONTEXT_1M_BETA,
         )
 
-        assert _CONTEXT_1M_BETA in _common_betas_for_base_url(None)
-        assert _CONTEXT_1M_BETA in _common_betas_for_base_url("")
-        assert _CONTEXT_1M_BETA in _common_betas_for_base_url(
+        assert _CONTEXT_1M_BETA not in _common_betas_for_base_url(None)
+        assert _CONTEXT_1M_BETA not in _common_betas_for_base_url("")
+        assert _CONTEXT_1M_BETA not in _common_betas_for_base_url(
             "https://api.anthropic.com"
+        )
+
+    def test_common_betas_for_azure_include_1m(self):
+        from agent.anthropic_adapter import (
+            _common_betas_for_base_url,
+            _CONTEXT_1M_BETA,
+        )
+
+        assert _CONTEXT_1M_BETA in _common_betas_for_base_url(
+            "https://example.openai.azure.com/anthropic"
         )
 
     def test_common_betas_strips_1m_for_minimax(self):
@@ -79,12 +90,8 @@ class TestBedrockContext1MBeta:
         assert "interleaved-thinking-2025-05-14" in beta_header
         assert "fine-grained-tool-streaming-2025-05-14" in beta_header
 
-    def test_build_anthropic_kwargs_includes_1m_for_bedrock_fastmode(self):
-        """Fast-mode requests (per-request extra_headers) still include 1M beta.
-
-        Per-request extra_headers override client-level default_headers, so
-        the fast-mode path must re-include everything in _COMMON_BETAS.
-        """
+    def test_build_anthropic_kwargs_native_fastmode_omits_1m(self):
+        """Native fast-mode requests should not reintroduce the long-context beta."""
         from agent.anthropic_adapter import build_anthropic_kwargs
 
         kwargs = build_anthropic_kwargs(
@@ -99,7 +106,5 @@ class TestBedrockContext1MBeta:
             fast_mode=True,
         )
         beta_header = kwargs.get("extra_headers", {}).get("anthropic-beta", "")
-        assert "context-1m-2025-08-07" in beta_header, (
-            "fast-mode extra_headers must carry the 1M beta or it overrides "
-            "client-level default_headers and Bedrock drops back to 200K"
-        )
+        assert "context-1m-2025-08-07" not in beta_header
+        assert "fast-mode-2026-02-01" in beta_header
