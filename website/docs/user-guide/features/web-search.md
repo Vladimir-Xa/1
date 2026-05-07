@@ -189,9 +189,9 @@ With this config, Hermes uses SearXNG for all search queries and Firecrawl for U
 
 ### Brave Search
 
-Brave Search uses its own independent web index — not Google or Bing — making it a **privacy-focused** alternative with a **free tier (2,000 queries/month)**.
+Brave Search uses its own independent web index - not Google or Bing - making it a **privacy-focused** alternative with a **free tier (2,000 queries/month)**.
 
-Brave Search is **search-only** — `web_extract` and `web_crawl` require a separate extract provider (default: Firecrawl).
+Brave Search is **search-only** - `web_extract` and `web_crawl` require a separate extract provider (default: Firecrawl).
 
 #### Setup
 
@@ -218,10 +218,10 @@ Or select it via the interactive setup:
 
 ```bash
 hermes tools
-# Choose: Web Search → Brave Search
+# Choose: Web Search -> Brave Search
 ```
 
-**Per-capability config example** — Brave for search, Firecrawl for extract:
+**Per-capability config example** - Brave for search, Firecrawl for extract:
 
 ```yaml
 web:
@@ -343,7 +343,7 @@ This prints the active backend and its status:
 ### `web_search` returns `{"success": false}`
 
 - Check `SEARXNG_URL` is reachable: `curl -s "http://localhost:8888/search?q=test&format=json"`
-- If you get HTTP 403, JSON format is disabled — add `json` to the `formats` list in `settings.yml` and restart
+- If you get HTTP 403, JSON format is disabled - add `json` to the `formats` list in `settings.yml` and restart
 - If you get a connection error, the container may not be running: `docker ps | grep searxng`
 
 ### `web_extract` says "search-only backend"
