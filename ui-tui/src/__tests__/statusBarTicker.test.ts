@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { DURATION_PAD_LEN, padTickerDuration, padVerb, VERB_PAD_LEN } from '../components/appChrome.js'
+import { DURATION_PAD_LEN, padTickerDuration, padVerb, profileLabel, VERB_PAD_LEN } from '../components/appChrome.js'
 import { VERBS } from '../content/verbs.js'
 
 describe('FaceTicker verb padding', () => {
@@ -23,5 +23,16 @@ describe('FaceTicker duration padding', () => {
     const lens = samples.map(ms => padTickerDuration(ms).length)
 
     expect(new Set(lens)).toEqual(new Set([DURATION_PAD_LEN]))
+  })
+})
+
+describe('StatusRule profile label', () => {
+  it('formats a visible profile segment', () => {
+    expect(profileLabel('guilddali')).toBe('profile: guilddali')
+  })
+
+  it('hides empty profile names', () => {
+    expect(profileLabel('  ')).toBe('')
+    expect(profileLabel()).toBe('')
   })
 })
