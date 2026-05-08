@@ -1299,6 +1299,10 @@ def resolve_runtime_provider(
             cfg_base_url = (model_cfg.get("base_url") or "").strip().rstrip("/")
         base_url = cfg_base_url or creds.get("base_url", "").rstrip("/")
         api_mode = "chat_completions"
+        if plugin_api_key_profile is not None:
+            _profile_mode = str(getattr(plugin_api_key_profile, "api_mode", "") or "").strip()
+            if _profile_mode:
+                api_mode = _profile_mode
         if provider == "copilot":
             api_mode = _copilot_runtime_api_mode(model_cfg, creds.get("api_key", ""))
         elif provider == "xai":

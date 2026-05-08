@@ -27,11 +27,11 @@ def _clear_provider_caches():
             del sys.modules[mod]
 
 
-def _install_test_provider(tmp_path):
+def _install_test_provider(tmp_path, *, api_mode="chat_completions"):
     hermes_home = tmp_path / ".hermes"
-    hermes_home.mkdir()
+    hermes_home.mkdir(exist_ok=True)
     plugin_dir = hermes_home / "plugins" / "model-providers" / "relaybox"
-    plugin_dir.mkdir(parents=True)
+    plugin_dir.mkdir(parents=True, exist_ok=True)
     (plugin_dir / "__init__.py").write_text(
         "from providers import register_provider\n"
         "from providers.base import ProviderProfile\n"
@@ -44,6 +44,7 @@ def _install_test_provider(tmp_path):
         '    env_vars=("RELAYBOX_API_KEY",),\n'
         '    base_url="https://relaybox.example/v1",\n'
         '    auth_type="api_key",\n'
+        f'    api_mode="{api_mode}",\n'
         '    fallback_models=("relaybox-agent", "relaybox-fast"),\n'
         "))\n"
     )
@@ -117,5 +118,45 @@ def test_plugin_provider_appears_in_model_picker(tmp_path, monkeypatch):
     assert relaybox["models"] == ["relaybox-agent", "relaybox-fast"]
     assert relaybox["total_models"] == 2
     assert relaybox["source"] == "plugin"
+
+    _clear_provider_caches()
+
+
+def test_plugin_provider_custom_api_mode_in_runtime(tmp_path, monkeypatch):
+    hermes_home = _install_test_provider(tmp_path, api_mode="anthropic_messages")
+    monkeypatch.setenv("HERMES_HOME", str(hermes_home))
+    monkeypatch.setenv("RELAYBOX_API_KEY", "relaybox-secret")
+    _clear_provider_caches()
+
+    runtime = resolve_runtime_provider(requested="relaybox")
+
+    assert runtime["provider"] == "relaybox"
+    assert runtime["api_mode"] == "anthropic_messages"
+
+    _clear_provider_caches()
+
+
+def test_plugin_provider_picker_reads_dotenv(tmp_path, monkeypatch):
+    hermes_home = _install_test_provider(tmp_path)
+    monkeypatch.setenv("HERMES_HOME", str(hermes_home))
+    monkeypatch.delenv("RELAYBOX_API_KEY", raising=False)
+    monkeypatch.setattr("agent.models_dev.fetch_models_dev", lambda: {})
+    monkeypatch.setattr("hermes_cli.providers.HERMES_OVERLAYS", {})
+    monkeypatch.setattr(
+        "hermes_cli.config.get_env_value",
+        lambda key: "dotenv-secret" if key == "RELAYBOX_API_KEY" else None,
+    )
+    _clear_provider_caches()
+
+    providers = list_authenticated_providers(
+        current_provider="openrouter",
+        user_providers={},
+        custom_providers=[],
+        max_models=10,
+    )
+
+    relaybox = next((p for p in providers if p["slug"] == "relaybox"), None)
+    assert relaybox is not None, "Plugin provider with .env-only key should appear in picker"
+    assert relaybox["models"] == ["relaybox-agent", "relaybox-fast"]
 
     _clear_provider_caches()

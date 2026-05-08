@@ -1467,7 +1467,13 @@ def list_authenticated_providers(
                 continue
 
             _env_vars = tuple(getattr(_profile, "env_vars", ()) or ())
-            _has_creds = any(os.environ.get(ev) for ev in _env_vars)
+            try:
+                from hermes_cli.config import get_env_value as _get_env_value
+                _has_creds = any(
+                    (_get_env_value(ev) or "").strip() for ev in _env_vars
+                )
+            except Exception:
+                _has_creds = any(os.environ.get(ev) for ev in _env_vars)
             if not _has_creds:
                 continue
 
