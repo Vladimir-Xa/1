@@ -473,8 +473,10 @@ class TestCmdUpdateLaunchdRestart:
         captured = capsys.readouterr().out
         restart.assert_called_once_with("coder", 12345)
         graceful.assert_called_once()
-        # Graceful drain returned False → SIGTERM fallback.
-        kill.assert_called_once()
+        # Graceful drain returned False → SIGTERM fallback. The mocked process
+        # then disappears before the survivor sweep, so no SIGKILL escalation
+        # should be sent.
+        assert kill.call_count == 1
         assert "Restarting manual gateway profile(s): coder" in captured
 
     @patch("shutil.which", return_value=None)
@@ -905,7 +907,8 @@ class TestServicePidExclusion:
 
         captured = capsys.readouterr().out
         assert "Restarted" in captured
-        # Manual PID should be killed
+        # Manual PID should receive SIGTERM once. The fake finder excludes
+        # killed PIDs on the survivor sweep, so no SIGKILL escalation is due.
         manual_kills = [c for c in mock_kill.call_args_list if c.args[0] == MANUAL_PID]
         assert len(manual_kills) == 1
         # Service PID should NOT be killed

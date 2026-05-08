@@ -3740,11 +3740,20 @@ def call_llm(
             or _is_unsupported_parameter_error(first_err, "max_tokens")
             or _is_zai_param_error
         ):
-            kwargs.pop("max_tokens", None)
-            kwargs.pop("max_completion_tokens", None)
+            retry_kwargs = dict(kwargs)
+            had_max_tokens = "max_tokens" in retry_kwargs
+            retry_kwargs.pop("max_tokens", None)
+            retry_kwargs.pop("max_completion_tokens", None)
+            client_host = base_url_hostname(str(getattr(client, "base_url", "") or ""))
+            if had_max_tokens and not _is_zai_param_error and client_host in {
+                "api.openai.com",
+                "api.githubcopilot.com",
+            }:
+                retry_kwargs["max_completion_tokens"] = max_tokens
+            kwargs = retry_kwargs
             try:
                 return _validate_llm_response(
-                    client.chat.completions.create(**kwargs), task)
+                    client.chat.completions.create(**retry_kwargs), task)
             except Exception as retry_err:
                 # If the max_tokens retry also hits a payment or connection
                 # error, fall through to the fallback chain below.
@@ -4056,11 +4065,20 @@ async def async_call_llm(
             or _is_unsupported_parameter_error(first_err, "max_tokens")
             or _is_zai_param_error
         ):
-            kwargs.pop("max_tokens", None)
-            kwargs.pop("max_completion_tokens", None)
+            retry_kwargs = dict(kwargs)
+            had_max_tokens = "max_tokens" in retry_kwargs
+            retry_kwargs.pop("max_tokens", None)
+            retry_kwargs.pop("max_completion_tokens", None)
+            client_host = base_url_hostname(str(getattr(client, "base_url", "") or ""))
+            if had_max_tokens and not _is_zai_param_error and client_host in {
+                "api.openai.com",
+                "api.githubcopilot.com",
+            }:
+                retry_kwargs["max_completion_tokens"] = max_tokens
+            kwargs = retry_kwargs
             try:
                 return _validate_llm_response(
-                    await client.chat.completions.create(**kwargs), task)
+                    await client.chat.completions.create(**retry_kwargs), task)
             except Exception as retry_err:
                 # If the max_tokens retry also hits a payment or connection
                 # error, fall through to the fallback chain below.

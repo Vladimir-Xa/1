@@ -171,7 +171,10 @@ class TestUpdateYesStashRestore:
 
         with patch.object(_sys.stdin, "isatty", return_value=True), patch.object(
             _sys.stdout, "isatty", return_value=True
-        ):
+        ), patch.dict(cmd_update.__globals__, {
+            "_stash_local_changes_if_needed": _mock_stash,
+            "_restore_stashed_changes": mock_restore,
+        }):
             cmd_update(args)
 
         # _restore_stashed_changes was called, and called with prompt_user=False

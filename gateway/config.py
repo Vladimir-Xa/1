@@ -1537,6 +1537,40 @@ def _apply_env_overrides(config: GatewayConfig) -> None:
                 thread_id=os.getenv("WEIXIN_HOME_CHANNEL_THREAD_ID") or None,
             )
 
+    # Google Chat (bundled plugin). Env-only config should populate gateway
+    # config even when optional Google SDK dependencies are not installed; the
+    # adapter connect path reports missing deps separately.
+    google_chat_project = (
+        os.getenv("GOOGLE_CHAT_PROJECT_ID")
+        or os.getenv("GOOGLE_CLOUD_PROJECT")
+    )
+    google_chat_subscription = (
+        os.getenv("GOOGLE_CHAT_SUBSCRIPTION_NAME")
+        or os.getenv("GOOGLE_CHAT_SUBSCRIPTION")
+    )
+    if google_chat_project and google_chat_subscription:
+        google_chat_platform = Platform("google_chat")
+        if google_chat_platform not in config.platforms:
+            config.platforms[google_chat_platform] = PlatformConfig()
+        config.platforms[google_chat_platform].enabled = True
+        extra = config.platforms[google_chat_platform].extra
+        extra["project_id"] = google_chat_project
+        extra["subscription_name"] = google_chat_subscription
+        google_chat_sa = (
+            os.getenv("GOOGLE_CHAT_SERVICE_ACCOUNT_JSON")
+            or os.getenv("GOOGLE_APPLICATION_CREDENTIALS")
+        )
+        if google_chat_sa:
+            extra["service_account_json"] = google_chat_sa
+        google_chat_home = os.getenv("GOOGLE_CHAT_HOME_CHANNEL")
+        if google_chat_home:
+            config.platforms[google_chat_platform].home_channel = HomeChannel(
+                platform=google_chat_platform,
+                chat_id=google_chat_home,
+                name=os.getenv("GOOGLE_CHAT_HOME_CHANNEL_NAME", "Home"),
+                thread_id=os.getenv("GOOGLE_CHAT_HOME_CHANNEL_THREAD_ID") or None,
+            )
+
     # BlueBubbles (iMessage)
     bluebubbles_server_url = os.getenv("BLUEBUBBLES_SERVER_URL")
     bluebubbles_password = os.getenv("BLUEBUBBLES_PASSWORD")

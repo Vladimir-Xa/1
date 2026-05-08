@@ -890,6 +890,18 @@ class TestAgentCacheSpilloverLive:
             platform="telegram",
         )
 
+    def _fake_agent(self):
+        """Lightweight cache entry for high-cardinality stress tests."""
+        import time as _t
+
+        agent = MagicMock()
+        agent._last_activity_ts = _t.time()
+        agent.client = MagicMock()
+        agent.release_clients = MagicMock()
+        agent.close = MagicMock()
+        agent.shutdown_memory_provider = MagicMock()
+        return agent
+
     def test_fill_to_cap_then_spillover(self, monkeypatch):
         """Fill to cap with real agents, insert one more, oldest evicted."""
         from gateway import run as gw_run
@@ -957,7 +969,13 @@ class TestAgentCacheSpilloverLive:
                 pass
 
     def test_concurrent_inserts_settle_at_cap(self, monkeypatch):
-        """Many threads inserting in parallel end with len(cache) == CAP."""
+        """Many parallel lightweight inserts end with len(cache) == CAP.
+
+        One live spillover test above keeps AIAgent integration coverage. This
+        high-cardinality stress path uses fakes so CI workers test cache locking
+        and cap enforcement instead of spending the per-test timeout building
+        160 real provider/client stacks.
+        """
         from gateway import run as gw_run
 
         CAP = 16
@@ -966,14 +984,18 @@ class TestAgentCacheSpilloverLive:
 
         N_THREADS = 8
         PER_THREAD = 20  # 8 * 20 = 160 inserts into a 16-slot cache
+        worker_errors: list[BaseException] = []
 
         def worker(tid: int):
-            for j in range(PER_THREAD):
-                a = self._real_agent()
-                key = f"t{tid}-s{j}"
-                with runner._agent_cache_lock:
-                    runner._agent_cache[key] = (a, "sig")
-                    runner._enforce_agent_cache_cap()
+            try:
+                for j in range(PER_THREAD):
+                    a = self._fake_agent()
+                    key = f"t{tid}-s{j}"
+                    with runner._agent_cache_lock:
+                        runner._agent_cache[key] = (a, "sig")
+                        runner._enforce_agent_cache_cap()
+            except BaseException as exc:
+                worker_errors.append(exc)
 
         threads = [
             threading.Thread(target=worker, args=(t,), daemon=True)
@@ -984,6 +1006,7 @@ class TestAgentCacheSpilloverLive:
         for t in threads:
             t.join(timeout=30)
             assert not t.is_alive(), "Worker thread hung — possible deadlock?"
+        assert worker_errors == []
 
         # Let daemon cleanup threads settle.
         import time as _t

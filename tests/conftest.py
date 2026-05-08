@@ -346,6 +346,13 @@ def _reset_module_state():
         _logger.setLevel(logging.NOTSET)
         _logger.propagate = True
 
+    # --- agent.i18n — catalog/config caches leak between reload-heavy tests ---
+    try:
+        from agent import i18n as _i18n_mod
+        _i18n_mod.reset_language_cache()
+    except Exception:
+        pass
+
     # --- tools.approval — the single biggest source of cross-test pollution ---
     try:
         from tools import approval as _approval_mod

@@ -1969,6 +1969,7 @@ class TestPtyWebSocket:
         # its own fake argv via ``ws._resolve_chat_argv``.
         self.ws_module = ws
         monkeypatch.setattr(ws, "_DASHBOARD_EMBEDDED_CHAT_ENABLED", True)
+        ws._event_channels.clear()
         self.token = ws._SESSION_TOKEN
         self.client = TestClient(ws.app)
 
@@ -2175,7 +2176,7 @@ class TestPtyWebSocket:
         /api/events subscriber on the same channel."""
         import time
         from urllib.parse import urlencode
-        from hermes_cli import web_server as ws_mod
+        ws_mod = self.ws_module
 
         qs = urlencode({"token": self.token, "channel": "broadcast-test"})
         pub_path = f"/api/pub?{qs}"
