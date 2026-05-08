@@ -7903,6 +7903,8 @@ class AIAgent:
                 # Azure OpenAI serves gpt-5.x on /chat/completions — does NOT
                 # support the Responses API. Stay on chat_completions.
                 fb_api_mode = "chat_completions"
+            elif fb_provider == "google-gemini-cli":
+                fb_api_mode = "chat_completions"
             elif self._is_direct_openai_url(fb_base_url):
                 fb_api_mode = "codex_responses"
             elif self._provider_model_requires_responses_api(
