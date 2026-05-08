@@ -467,3 +467,23 @@ class TestStopProfileGateway:
         assert gateway.stop_profile_gateway() is True
         assert calls["kill"] == 21
         assert calls["remove"] == 0
+
+    def test_stop_profile_gateway_treats_windows_probe_systemerror_as_stopped(self, monkeypatch):
+        calls = {"kill": [], "remove": 0}
+
+        monkeypatch.setattr("gateway.status.get_running_pid", lambda: 12345 if not calls["kill"] else None)
+
+        def fake_kill(pid, sig):
+            calls["kill"].append((pid, sig))
+            if sig == 0:
+                raise SystemError("OSError returned a result with an exception set")
+
+        monkeypatch.setattr(gateway.os, "kill", fake_kill)
+        monkeypatch.setattr("time.sleep", lambda _: None)
+        monkeypatch.setattr(
+            "gateway.status.remove_pid_file",
+            lambda: calls.__setitem__("remove", calls["remove"] + 1),
+        )
+
+        assert gateway.stop_profile_gateway() is True
+        assert calls["remove"] == 1
