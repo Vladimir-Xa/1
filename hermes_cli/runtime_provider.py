@@ -1274,9 +1274,20 @@ def resolve_runtime_provider(
             runtime["guardrail_config"] = guardrail_config
         return runtime
 
-    # API-key providers (z.ai/GLM, Kimi, MiniMax, MiniMax-CN)
+    # API-key providers (built-in + plugin-backed ProviderProfile rows)
     pconfig = PROVIDER_REGISTRY.get(provider)
-    if pconfig and pconfig.auth_type == "api_key":
+    plugin_api_key_profile = None
+    if not (pconfig and pconfig.auth_type == "api_key"):
+        try:
+            from providers import get_provider_profile as _get_provider_profile
+
+            plugin_api_key_profile = _get_provider_profile(provider)
+        except Exception:
+            plugin_api_key_profile = None
+    if (pconfig and pconfig.auth_type == "api_key") or (
+        plugin_api_key_profile is not None
+        and str(getattr(plugin_api_key_profile, "auth_type", "") or "") == "api_key"
+    ):
         creds = resolve_api_key_provider_credentials(provider)
         # Honour model.base_url from config.yaml when the configured provider
         # matches this provider — mirrors the Anthropic path above.  Without
