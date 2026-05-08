@@ -787,3 +787,28 @@ class TestPlannedStopMarker:
         ok = status.write_planned_stop_marker(target_pid=12345)
 
         assert ok is False
+
+class TestPidIsAlive:
+    def test_returns_false_for_windows_probe_oserror(self, monkeypatch):
+        def raise_oserror(pid, sig):
+            raise OSError(87, "The parameter is incorrect")
+
+        monkeypatch.setattr(status.os, "kill", raise_oserror)
+
+        assert status.pid_is_alive(12345) is False
+
+    def test_returns_false_for_windows_probe_systemerror(self, monkeypatch):
+        def raise_systemerror(pid, sig):
+            raise SystemError("OSError returned a result with an exception set")
+
+        monkeypatch.setattr(status.os, "kill", raise_systemerror)
+
+        assert status.pid_is_alive(12345) is False
+
+    def test_permission_error_means_process_exists_by_default(self, monkeypatch):
+        def raise_permission(pid, sig):
+            raise PermissionError
+
+        monkeypatch.setattr(status.os, "kill", raise_permission)
+
+        assert status.pid_is_alive(12345) is True

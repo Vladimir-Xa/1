@@ -100,6 +100,25 @@ def terminate_pid(pid: int, *, force: bool = False) -> None:
     os.kill(pid, sig)
 
 
+def pid_is_alive(pid: int, *, permission_means_alive: bool = True) -> bool:
+    """Return whether a PID appears alive using a best-effort signal-0 probe.
+
+    On Windows, signal-0 liveness probes can surface OSError, for example
+    WinError 87 for an invalid PID, and some Python paths can wrap that as
+    SystemError.  PID probes are status checks, so treat those platform
+    failures as not alive instead of crashing callers.
+    """
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return permission_means_alive
+    except (OSError, SystemError):
+        return False
+    return True
+
+
 def _scope_hash(identity: str) -> str:
     return hashlib.sha256(identity.encode("utf-8")).hexdigest()[:16]
 
@@ -503,10 +522,7 @@ def acquire_scoped_lock(scope: str, identity: str, metadata: Optional[dict[str, 
 
         stale = existing_pid is None
         if not stale:
-            try:
-                os.kill(existing_pid, 0)
-            except (ProcessLookupError, PermissionError, OSError):
-                # Windows raises OSError with WinError 87 for invalid pid check
+            if not pid_is_alive(existing_pid, permission_means_alive=False):
                 stale = True
             else:
                 current_start = _get_process_start_time(existing_pid)
@@ -835,9 +851,10 @@ def get_running_pid(
             if _record_looks_like_gateway(record):
                 return pid
             continue
-        except OSError:
-            # Windows raises OSError with WinError 87 for an invalid pid
-            # (process is definitely gone). Treat as "process doesn't exist".
+        except (OSError, SystemError):
+            # Windows raises OSError with WinError 87 for an invalid pid, and
+            # some Python paths can surface that as SystemError. Treat both as
+            # "process doesn't exist" so status probes stay best-effort.
             continue
 
         recorded_start = record.get("start_time")

@@ -15212,11 +15212,9 @@ async def start_gateway(config: Optional[GatewayConfig] = None, replace: bool = 
                 return False
             # Wait up to 10 seconds for the old process to exit
             for _ in range(20):
-                try:
-                    os.kill(existing_pid, 0)
-                    time.sleep(0.5)
-                except (ProcessLookupError, PermissionError):
-                    break  # Process is gone
+                if not pid_is_alive(existing_pid, permission_means_alive=False):
+                    break  # Process is gone or the liveness probe failed
+                time.sleep(0.5)
             else:
                 # Still alive after 10s — force kill
                 logger.warning(
