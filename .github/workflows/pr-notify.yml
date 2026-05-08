@@ -1,0 +1,106 @@
+name: PR Notifications
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, closed, review_requested, review_submitted]
+  pull_request_review:
+    types: [submitted, dismissed]
+  pull_request_review_comment:
+    types: [created, edited, deleted]
+  issue_comment:
+    types: [created, edited]
+
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    if: github.repository == 'frankzzziii/hermes-agent'
+    steps:
+      - name: Send notification to Feishu
+        env:
+          FEISHU_WEBHOOK_URL: ${{ secrets.FEISHU_WEBHOOK_URL }}
+        run: |
+          if [ -z "$FEISHU_WEBHOOK_URL" ]; then
+            echo "FEISHU_WEBHOOK_URL not set, skipping notification"
+            exit 0
+          fi
+
+          # Build message based on event type
+          EVENT="${{ github.event_name }}"
+          ACTION="${{ github.event.action }}"
+          PR_NUMBER="${{ github.event.pull_request.number }}"
+          PR_TITLE="${{ github.event.pull_request.title }}"
+          PR_URL="${{ github.event.pull_request.html_url }}"
+          SENDER="${{ github.event.sender.login }}"
+          REPO="${{ github.repository }}"
+
+          # Determine message content
+          case "$EVENT" in
+            pull_request)
+              case "$ACTION" in
+                opened)
+                  MSG="🆕 **PR Opened** by $SENDER\n\n**#$PR_NUMBER**: $PR_TITLE\n\n[查看 PR]($PR_URL)"
+                  ;;
+                synchronize)
+                  MSG="📝 **PR Updated** by $SENDER\n\n**#$PR_NUMBER**: $PR_TITLE\n\n[查看 PR]($PR_URL)"
+                  ;;
+                reopened)
+                  MSG="🔄 **PR Reopened** by $SENDER\n\n**#$PR_NUMBER**: $PR_TITLE\n\n[查看 PR]($PR_URL)"
+                  ;;
+                closed)
+                  if [ "${{ github.event.pull_request.merged }}" == "true" ]; then
+                    MSG="✅ **PR Merged** by $SENDER\n\n**#$PR_NUMBER**: $PR_TITLE\n\n[查看 PR]($PR_URL)"
+                  else
+                    MSG="❌ **PR Closed** by $SENDER\n\n**#$PR_NUMBER**: $PR_TITLE\n\n[查看 PR]($PR_URL)"
+                  fi
+                  ;;
+                review_requested)
+                  MSG="👥 **Review Requested** by $SENDER\n\n**#$PR_NUMBER**: $PR_TITLE\n\n[查看 PR]($PR_URL)"
+                  ;;
+                *)
+                  MSG="📢 **PR $ACTION** by $SENDER\n\n**#$PR_NUMBER**: $PR_TITLE\n\n[查看 PR]($PR_URL)"
+                  ;;
+              esac
+              ;;
+            pull_request_review)
+              REVIEW_STATE="${{ github.event.review.state }}"
+              REVIEW_BODY="${{ github.event.review.body }}"
+              case "$REVIEW_STATE" in
+                approved)
+                  MSG="✅ **PR Approved** by $SENDER\n\n**#$PR_NUMBER**: $PR_TITLE\n\n[查看 PR]($PR_URL)"
+                  ;;
+                changes_requested)
+                  MSG="🔄 **Changes Requested** by $SENDER\n\n**#$PR_NUMBER**: $PR_TITLE\n\n${REVIEW_BODY:0:200}\n\n[查看 PR]($PR_URL)"
+                  ;;
+                commented)
+                  MSG="💬 **Review Comment** by $SENDER\n\n**#$PR_NUMBER**: $PR_TITLE\n\n${REVIEW_BODY:0:200}\n\n[查看 PR]($PR_URL)"
+                  ;;
+                *)
+                  MSG="📢 **Review $REVIEW_STATE** by $SENDER\n\n**#$PR_NUMBER**: $PR_TITLE\n\n[查看 PR]($PR_URL)"
+                  ;;
+              esac
+              ;;
+            pull_request_review_comment)
+              COMMENT_BODY="${{ github.event.comment.body }}"
+              MSG="💬 **Review Comment** by $SENDER\n\n**#$PR_NUMBER**: $PR_TITLE\n\n${COMMENT_BODY:0:200}\n\n[查看 PR]($PR_URL)"
+              ;;
+            issue_comment)
+              COMMENT_BODY="${{ github.event.comment.body }}"
+              MSG="💬 **PR Comment** by $SENDER\n\n**#$PR_NUMBER**: $PR_TITLE\n\n${COMMENT_BODY:0:200}\n\n[查看 PR]($PR_URL)"
+              ;;
+          esac
+
+          # Send to Feishu using markdown format
+          curl -X POST "$FEISHU_WEBHOOK_URL" \
+            -H "Content-Type: application/json" \
+            -d "{
+              \"msg_type\": \"interactive\",
+              \"card\": {
+                \"config\": {\"wide_screen_mode\": true},
+                \"elements\": [
+                  {
+                    \"tag\": \"markdown\",
+                    \"content\": \"$MSG\"
+                  }
+                ]
+              }
+            }"
