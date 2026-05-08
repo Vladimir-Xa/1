@@ -75,6 +75,90 @@ _IMAGE_TOKEN_ESTIMATE = 1600
 _IMAGE_CHAR_EQUIVALENT = _IMAGE_TOKEN_ESTIMATE * _CHARS_PER_TOKEN
 _SUMMARY_FAILURE_COOLDOWN_SECONDS = 600
 
+# ---------------------------------------------------------------------------
+# identifierPolicy: patterns for "important symbols" that must not be silently
+# dropped by head+tail truncation.  Covers file paths, URLs, variable/function
+# names, and structured identifiers.
+# ---------------------------------------------------------------------------
+_IDENTIFIER_PATTERNS = [
+    # File paths: /home/user/file.py, ./foo, C:\path\to\file
+    re.compile(r'(?:[/\.][\w\.\-]+){2,}'),
+    # URLs: http://..., https://..., ftp://...
+    re.compile(r'https?://[^\s\'"<>]+'),
+    # Variable / function names: >= 6 chars (filters out plain English words
+    # like "the", "for", "with"; keeps programming identifiers in any style)
+    re.compile(r'\b[a-zA-Z_][a-zA-Z0-9_]{5,}\b'),
+    # Imports: from X import Y, import X
+    re.compile(r'(?:from|import)\s+[a-zA-Z0-9_\.]+'),
+    # Shell variables: $VAR, ${VAR}
+    re.compile(r'\$[{]?[a-zA-Z_][a-zA-Z0-9_]*[}]?'),
+    # Line-numbered references: file.py:123
+    re.compile(r'[^\s:]+:\d+'),
+    # Bracketed keys: [key] in INI/JSON-like contexts
+    re.compile(r'\[[a-zA-Z0-9_\-\.]+\]'),
+]
+
+
+def _extract_identifiers(content: str) -> List[str]:
+    """Return ordered list of unique identifiers found in *content*."""
+    seen_set: set[str] = set()
+    seen: list[str] = []
+    for pat in _IDENTIFIER_PATTERNS:
+        for m in pat.finditer(content):
+            val = m.group()
+            if val not in seen_set:
+                seen_set.add(val)
+                seen.append(val)
+
+    # Post-process: merge adjacent dotted segments (e.g. "agent" + "context_compressor"
+    # → "agent.context_compressor") so module paths are preserved as single tokens.
+    merged = []
+    i = 0
+    while i < len(seen):
+        val = seen[i]
+        # Consume following dotted segments that immediately follow this one
+        while (
+            i + 1 < len(seen)
+            and seen[i + 1]
+            and seen[i + 1][0].isidentifier()
+            and (val + "." + seen[i + 1]) not in seen
+        ):
+            combined = val + "." + seen[i + 1]
+            # Only merge if the combined form also appears contiguously in content
+            if combined in content:
+                val = combined
+                i += 1
+            else:
+                break
+        if val not in merged:
+            merged.append(val)
+        i += 1
+    return merged
+
+
+def _safe_truncate(content: str, head: int, tail: int) -> str:
+    """Truncate *content* to head+tail, preserving identifiers from the middle.
+
+    Unlike the plain head+tail slice, this function scans the discarded middle
+    for identifiers (file paths, URLs, variable names, etc.) and appends them
+    inside ``[Identifiers preserved from middle]`` so they are not silently lost.
+    """
+    # If content fits entirely within head+tail, no truncation needed.
+    if len(content) <= head + tail:
+        return content
+
+    middle = content[head:-tail] if tail > 0 else content[head:]
+    identifiers = _extract_identifiers(middle)
+    marker = "\n...[truncated]"
+    if identifiers:
+        # Show up to 20 preserved identifiers to avoid bloating the context
+        kept = identifiers[:20]
+        marker += f" | preserved identifiers: {', '.join(kept)}"
+        if len(identifiers) > 20:
+            marker += f" ... +{len(identifiers) - 20} more"
+    marker += "...\n"
+    return content[:head] + marker + content[-tail:]
+
 
 def _content_length_for_budget(raw_content: Any) -> int:
     """Return the effective char-length of a message's content for token budgeting.
@@ -390,6 +474,11 @@ class ContextCompressor(ContextEngine):
         config_context_length: int | None = None,
         provider: str = "",
         api_mode: str = "",
+        # Serialization truncation limits — user-configurable to allow
+        # larger head/tail budgets for code-heavy or log-heavy workflows.
+        content_max_chars: int | None = None,
+        content_head_chars: int | None = None,
+        content_tail_chars: int | None = None,
     ):
         self.model = model
         self.base_url = base_url
@@ -446,6 +535,14 @@ class ContextCompressor(ContextEngine):
         # Anti-thrashing: track whether last compression was effective
         self._last_compression_savings_pct: float = 100.0
         self._ineffective_compression_count: int = 0
+
+        # Serialization truncation limits — fall back to class-level defaults.
+        # Subclasses or parametric callers can override these per-instance.
+        self._CONTENT_MAX = content_max_chars if content_max_chars is not None else ContextCompressor._CONTENT_MAX
+        self._CONTENT_HEAD = content_head_chars if content_head_chars is not None else ContextCompressor._CONTENT_HEAD
+        self._CONTENT_TAIL = content_tail_chars if content_tail_chars is not None else ContextCompressor._CONTENT_TAIL
+        self._TOOL_ARGS_MAX = ContextCompressor._TOOL_ARGS_MAX
+        self._TOOL_ARGS_HEAD = ContextCompressor._TOOL_ARGS_HEAD
         self._summary_failure_cooldown_until: float = 0.0
         self._last_summary_error: Optional[str] = None
         # When summary generation fails and a static fallback is inserted,
@@ -663,9 +760,11 @@ class ContextCompressor(ContextEngine):
     # Truncation limits for the summarizer input.  These bound how much of
     # each message the summary model sees — the budget is the *summary*
     # model's context window, not the main model's.
-    _CONTENT_MAX = 6000       # total chars per message body
-    _CONTENT_HEAD = 4000      # chars kept from the start
-    _CONTENT_TAIL = 1500      # chars kept from the end
+    # NOTE: instance-level overrides (via __init__ params) take precedence.
+    # These class-level defaults are the fallback.
+    _CONTENT_MAX = 10000      # total chars per message body
+    _CONTENT_HEAD = 6000      # chars kept from the start
+    _CONTENT_TAIL = 3000      # chars kept from the end
     _TOOL_ARGS_MAX = 1500     # tool call argument chars
     _TOOL_ARGS_HEAD = 1200    # kept from the start of tool args
 
@@ -689,14 +788,14 @@ class ContextCompressor(ContextEngine):
             if role == "tool":
                 tool_id = msg.get("tool_call_id", "")
                 if len(content) > self._CONTENT_MAX:
-                    content = content[:self._CONTENT_HEAD] + "\n...[truncated]...\n" + content[-self._CONTENT_TAIL:]
+                    content = _safe_truncate(content, self._CONTENT_HEAD, self._CONTENT_TAIL)
                 parts.append(f"[TOOL RESULT {tool_id}]: {content}")
                 continue
 
             # Assistant messages: include tool call names AND arguments
             if role == "assistant":
                 if len(content) > self._CONTENT_MAX:
-                    content = content[:self._CONTENT_HEAD] + "\n...[truncated]...\n" + content[-self._CONTENT_TAIL:]
+                    content = _safe_truncate(content, self._CONTENT_HEAD, self._CONTENT_TAIL)
                 tool_calls = msg.get("tool_calls", [])
                 if tool_calls:
                     tc_parts = []
@@ -719,7 +818,7 @@ class ContextCompressor(ContextEngine):
 
             # User and other roles
             if len(content) > self._CONTENT_MAX:
-                content = content[:self._CONTENT_HEAD] + "\n...[truncated]...\n" + content[-self._CONTENT_TAIL:]
+                content = _safe_truncate(content, self._CONTENT_HEAD, self._CONTENT_TAIL)
             parts.append(f"[{role.upper()}]: {content}")
 
         return "\n\n".join(parts)
@@ -802,6 +901,15 @@ Be specific with file paths, commands, line numbers, and results.]
 - Any running processes or servers
 - Environment details that matter]
 
+## Entity State Tracker
+[For each important entity (paper, file, PR, commit, etc.) that has a state transition
+during the conversation, track the complete state chain.
+Format: Entity ID | Previous State → New State | Evidence (brief)
+Example:
+09Q9ex | download_success → ingestion_failed(HTML error) → re_download_success(63 chunks) | /data/disk/papers/index.db
+09Q9ex | re_download_success → ingestion_success | chunks:63
+If no entities had state transitions, write "None."]
+
 ## In Progress
 [Work currently underway — what was being done when compaction fired]
 
@@ -842,7 +950,14 @@ PREVIOUS SUMMARY:
 NEW TURNS TO INCORPORATE:
 {content_to_summarize}
 
-Update the summary using this exact structure. PRESERVE all existing information that is still relevant. ADD new completed actions to the numbered list (continue numbering). Move items from "In Progress" to "Completed Actions" when done. Move answered questions to "Resolved Questions". Update "Active State" to reflect current state. Remove information only if it is clearly obsolete. CRITICAL: Update "## Active Task" to reflect the user's most recent unfulfilled request — this is the most important field for task continuity.
+Update the summary using this exact structure. PRESERVE all existing information that is still relevant. ADD new completed actions to the numbered list (continue numbering). Move items from "In Progress" to "Completed Actions" when done. Move answered questions to "Resolved Questions". Update "Active State" to reflect current state. Remove information only if it is clearly obsolete.
+
+CRITICAL CONTRADICTION DETECTION: Compare the PREVIOUS SUMMARY with the NEW TURNS carefully. If the PREVIOUS SUMMARY says an entity (paper, file, PR, etc.) is in state X, but the NEW TURNS show it in state Y (e.g., "failed" in previous summary but "success" in new turns), you MUST:
+1. Mark the entity as "CONFLICT: PREVIOUS SUMMARY=state_X, NEW TURNS=state_Y" in the Entity State Tracker
+2. Keep BOTH versions in the summary
+3. Do NOT silently overwrite the previous version with the new one
+
+CRITICAL: Update "## Active Task" to reflect the user's most recent unfulfilled request — this is the most important field for task continuity.
 
 {_template_sections}"""
         else:
